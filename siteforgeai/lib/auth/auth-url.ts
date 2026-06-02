@@ -68,6 +68,14 @@ function requestOrigin(request: Request): string | undefined {
  * Align AUTH_URL with the browser origin on each `/api/auth/*` request.
  * Fixes Google OAuth sending users to `http://localhost` (port 80) when `.env` omits the dev port.
  */
+function hostnameOf(url: string): string {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return "";
+  }
+}
+
 export function syncAuthUrlFromRequest(request: Request): string | undefined {
   const origin = requestOrigin(request);
   if (!origin) return undefined;
@@ -85,7 +93,20 @@ export function syncAuthUrlFromRequest(request: Request): string | undefined {
       }
     })();
 
-  if (isDev || !configured || configuredBroken) {
+  const configuredHost = hostnameOf(configured);
+  const requestHost = hostnameOf(origin);
+  const configuredIsLoopback = LOOPBACK_HOSTS.has(configuredHost);
+  const requestIsLoopback = LOOPBACK_HOSTS.has(requestHost);
+
+  // Dev, missing URL, broken localhost URL, or production still pointing at localhost in env.
+  const shouldUseRequestOrigin =
+    isDev ||
+    !configured ||
+    configuredBroken ||
+    (configuredIsLoopback && !requestIsLoopback) ||
+    (configuredHost && requestHost && configuredHost !== requestHost);
+
+  if (shouldUseRequestOrigin) {
     process.env.AUTH_URL = origin;
     process.env.NEXTAUTH_URL = origin;
     return origin;
